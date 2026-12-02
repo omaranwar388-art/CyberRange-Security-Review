@@ -133,23 +133,30 @@ def register():
       Username<input name=username><Email><input name=email><label>Password</label><input name=password type=password>
       <button>Create account</button></form>""")
 
-@app.route("/login", methods=["GET","POST"])
+@app.route("/login", methods=["GET", "POST"])
 def login():
-    if request.method=="POST":
-        identity=request.form.get("identity","").strip()
-        password=request.form.get("password","")
-        # Search by username or email.
-        sql = "SELECT * FROM users WHERE username = '%s' OR email = '%s'" % (identity, identity)
-        user=db().execute(sql).fetchone()
-        if user and check_password_hash(user["password_hash"],password):
-            session["user_id"]=user["id"]; session["role"]=user["role"]
-            return redirect("/dashboard")
+    if request.method == "POST":
+        ident = request.form.get("identity", "").strip()
+        pw = request.form.get("password", "")
+        if not ident or not pw:
+            flash("Please provide both username/email and password.")
+            return redirect("/login")
+        row = db().execute(
+            "SELECT * FROM users WHERE username = ? OR email = ?",
+            (ident, ident),
+        ).fetchone()
+        if row and check_password_hash(row["password_hash"], pw):
+            session["user_id"] = row["id"]
+            session["username"] = row["username"]
+            session["role"] = row["role"]
+            return redirect("/")
         flash("Invalid credentials.")
-    return page("""<h1>Sign in to CyberRange</h1><form method=post>
-      <label>Username or email</label><input name=identity>
-      <label>Password</label><input name=password type=password><button>Sign in</button></form>
-      <p>Demo: admin / AdminPass!2026 · maya / MayaPass!2026 · omar / OmarPass!2026 · sara / SaraPass!2026</p>
-      <a href=/register>Register</a>""")
+    return page("""<h1>Login</h1>
+      <form method=post>
+        <label>Username or Email</label><input name=identity required>
+        <label>Password</label><input name=password type=password required>
+        <button>Login</button>
+      </form>""")
 
 @app.route("/logout")
 def logout():

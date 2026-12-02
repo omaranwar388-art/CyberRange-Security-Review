@@ -37,3 +37,15 @@ def test_vuln_01_profile_mass_assignment_blocked(client):
     assert me["role"] == "player"
     manage_res = client.get("/manage")
     assert manage_res.status_code == 403
+
+
+def test_vuln_02_login_sqli_blocked(client):
+    res = client.post(
+        "/login",
+        data={"identity": "' OR 1=1 --", "password": "wrong"},
+        follow_redirects=True,
+    )
+    assert res.status_code == 200
+    assert b"Invalid credentials." in res.data
+    assert b"SELECT" not in res.data
+    assert client.get("/manage").status_code in (302, 401, 403)
