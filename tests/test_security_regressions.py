@@ -102,3 +102,22 @@ def test_vuln_06_search_sqli_blocked(client):
     assert b"scrypt:" not in res.data
     assert b"pbkdf2:" not in res.data
     assert b"Team Spirit" not in res.data
+
+
+def test_vuln_07_idor_and_flag_leak_blocked(client):
+    login_as(client, "maya", "MayaPass!2026")
+    comp_res = client.get("/competition/1")
+    assert comp_res.status_code == 200
+    assert b"Team Spirit" not in comp_res.data
+    assert b"The Scorekeeper" not in comp_res.data
+    assert client.get("/challenge/3").status_code in (403, 404)
+    assert client.get("/api/challenge/3").status_code in (403, 404)
+    api_ch1 = client.get("/api/challenge/1")
+    assert api_ch1.status_code == 200
+    assert "flag_hash" not in api_ch1.get_json()
+    assert client.get("/team/2").status_code == 403
+    assert client.get("/api/team/2/activity").status_code == 403
+    own_act = client.get("/api/team/1/activity")
+    assert own_act.status_code == 200
+    for item in own_act.get_json():
+        assert "submitted_flag" not in item

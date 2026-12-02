@@ -182,24 +182,39 @@ def dashboard():
 @app.route("/competition/<int:cid>")
 @login_required
 def competition(cid):
-    comp=db().execute("SELECT * FROM competitions WHERE id=?",(cid,)).fetchone()
-    if not comp: abort(404)
-    rows=db().execute("SELECT * FROM challenges WHERE competition_id=?",(cid,)).fetchall()
-    body=f"<h1>{comp['name']}</h1><p>{comp['description']}</p>"
+    comp = db().execute("SELECT * FROM competitions WHERE id=?", (cid,)).fetchone()
+    if not comp:
+        abort(404)
+    u = db().execute("SELECT role FROM users WHERE id=?", (session["user_id"],)).fetchone()
+    if u and u["role"] in ("admin", "author"):
+        rows = db().execute("SELECT * FROM challenges WHERE competition_id=?", (cid,)).fetchall()
+    else:
+        rows = db().execute(
+            "SELECT * FROM challenges WHERE competition_id=? AND is_published=1", (cid,)
+        ).fetchall()
+    body = f"<h1>{comp['name']}</h1><p>{comp['description']}</p>"
     for c in rows:
-        body+=f"<div class=card><h3>{c['title']}</h3><p>{c['category']} · {c['points']} points</p><p>{c['description']}</p><a href=/challenge/{c['id']}>Open challenge</a></div>"
+        body += f"<div class=card><h3>{c['title']}</h3><p>{c['category']} · {c['points']} points</p><p>{c['description']}</p><a href=/challenge/{c['id']}>Open challenge</a></div>"
     return page(body)
+
 
 @app.route("/challenge/<int:challenge_id>")
 @login_required
 def challenge(challenge_id):
-    c=db().execute("SELECT * FROM challenges WHERE id=?",(challenge_id,)).fetchone()
-    if not c: abort(404)
-    return page("""<h1>{{c.title}}</h1><p>{{c.category}} · {{c.points}} points</p>
+    c = db().execute("SELECT * FROM challenges WHERE id=?", (challenge_id,)).fetchone()
+    if not c:
+        abort(404)
+    u = db().execute("SELECT role FROM users WHERE id=?", (session["user_id"],)).fetchone()
+    if not c["is_published"] and (not u or u["role"] not in ("admin", "author")):
+        abort(404)
+    return page(
+        """<h1>{{c.title}}</h1><p>{{c.category}} · {{c.points}} points</p>
       <div class=card>{{c.description|safe}}</div>
       <details><summary>Hint</summary><p>{{c.hint}}</p></details>
       {% if c.file_name %}<a href="/challenge-file/{{c.file_name}}">Download challenge file</a>{% endif %}
-      <form method=post action="/submit/{{c.id}}"><label>Flag</label><input name=flag><button>Submit flag</button></form>""", c=c)
+      <form method=post action="/submit/{{c.id}}"><label>Flag</label><input name=flag><button>Submit flag</button></form>""",
+        c=c,
+    )
 
 @app.route("/submit/<int:challenge_id>", methods=["POST"])
 @login_required
@@ -231,10 +246,28 @@ def leaderboard(cid):
 @app.route("/team/<int:team_id>")
 @login_required
 def team_detail(team_id):
-    t=db().execute("SELECT * FROM teams WHERE id=?",(team_id,)).fetchone()
-    if not t: abort(404)
-    members=db().execute("SELECT users.username,members.member_role FROM members JOIN users ON users.id=members.user_id WHERE members.team_id=?",(team_id,)).fetchall()
-    return page("<h1>Team: "+t["name"]+"</h1><ul>"+"".join(f"<li>{m['username']} — {m['member_role']}</li>" for m in members)+"</ul><a href=/api/team/"+str(team_id)+"/activity>Activity API</a>")
+    t = db().execute("SELECT * FROM teams WHERE id=?", (team_id,)).fetchone()
+    if not t:
+        abort(404)
+    u = db().execute("SELECT role FROM users WHERE id=?", (session["user_id"],)).fetchone()
+    is_member = db().execute(
+        "SELECT 1 FROM members WHERE team_id=? AND user_id=?", (team_id, session["user_id"])
+    ).fetchone()
+    if not is_member and (not u or u["role"] != "admin"):
+        abort(403)
+    members = db().execute(
+        "SELECT users.username,members.member_role FROM members JOIN users ON users.id=members.user_id WHERE members.team_id=?",
+        (team_id,),
+    ).fetchall()
+    return page(
+        "<h1>Team: "
+        + t["name"]
+        + "</h1><ul>"
+        + "".join(f"<li>{m['username']} — {m['member_role']}</li>" for m in members)
+        + "</ul><a href=/api/team/"
+        + str(team_id)
+        + "/activity>Activity API</a>"
+    )
 
 @app.route("/team/join",methods=["POST"])
 @login_required
@@ -372,18 +405,36 @@ def api_me():
 @app.route("/api/challenge/<int:cid>")
 @login_required
 def api_challenge(cid):
-    c=db().execute("SELECT * FROM challenges WHERE id=?",(cid,)).fetchone()
-    if not c: abort(404)
+    c = db().execute(
+        "SELECT id, competition_id, title, category, description, points, hint, file_name, is_published FROM challenges WHERE id=?",
+        (cid,),
+    ).fetchone()
+    if not c:
+        abort(404)
+    u = db().execute("SELECT role FROM users WHERE id=?", (session["user_id"],)).fetchone()
+    if not c["is_published"] and (not u or u["role"] not in ("admin", "author")):
+        abort(404)
     return jsonify(dict(c))
+
 
 @app.route("/api/team/<int:tid>/activity")
 @login_required
 def api_team_activity(tid):
-    rows=db().execute("""SELECT submissions.id,users.username,submissions.submitted_flag,
-      submissions.is_correct,submissions.submitted_at FROM submissions JOIN users
-      ON users.id=submissions.user_id WHERE submissions.team_id=? ORDER BY submissions.id DESC""",(tid,)).fetchall()
+    u = db().execute("SELECT role FROM users WHERE id=?", (session["user_id"],)).fetchone()
+    is_member = db().execute(
+        "SELECT 1 FROM members WHERE team_id=? AND user_id=?", (tid, session["user_id"])
+    ).fetchone()
+    if not is_member and (not u or u["role"] != "admin"):
+        abort(403)
+    rows = db().execute(
+        """SELECT submissions.id, users.username, submissions.challenge_id,
+      submissions.is_correct, submissions.submitted_at FROM submissions JOIN users
+      ON users.id=submissions.user_id WHERE submissions.team_id=? ORDER BY submissions.id DESC""",
+        (tid,),
+    ).fetchall()
     return jsonify([dict(r) for r in rows])
 
-if __name__=="__main__":
-    with app.app_context(): setup()
-    app.run(host="127.0.0.1",port=5000,debug=True)
+if __name__ == "__main__":
+    with app.app_context():
+        setup()
+    app.run(host="127.0.0.1", port=5000, debug=True)
