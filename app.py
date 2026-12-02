@@ -173,12 +173,23 @@ def logout():
 @app.route("/dashboard")
 @login_required
 def dashboard():
-    comps=db().execute("SELECT * FROM competitions ORDER BY id DESC").fetchall()
-    anns=db().execute("SELECT announcements.*,users.username author FROM announcements JOIN users ON users.id=announcements.author_id ORDER BY id DESC").fetchall()
-    body="<h1>CyberRange Operations Hub</h1><p>Welcome, "+str(session.get("user_id"))+"</p>"
-    for c in comps: body+=f"<div class=card><h2>{c['name']}</h2><p>{c['description']}</p><a href=/competition/{c['id']}>Open competition</a> <a href=/leaderboard/{c['id']}>Leaderboard</a></div>"
-    for a in anns: body+=f"<div class=card><h3>{a['title']}</h3><div>{a['body']}</div><small>By {a['author']}</small></div>"
-    return page(body)
+    comps = db().execute("SELECT * FROM competitions ORDER BY id DESC").fetchall()
+    anns = db().execute(
+        "SELECT announcements.*,users.username author FROM announcements JOIN users ON users.id=announcements.author_id ORDER BY id DESC"
+    ).fetchall()
+    return page(
+        """<h1>CyberRange Operations Hub</h1><p>Welcome, {{ uid }}</p>
+        {% for c in comps %}
+          <div class=card><h2>{{ c['name'] }}</h2><p>{{ c['description'] }}</p><a href="/competition/{{ c['id'] }}">Open competition</a> <a href="/leaderboard/{{ c['id'] }}">Leaderboard</a></div>
+        {% endfor %}
+        {% for a in anns %}
+          <div class=card><h3>{{ a['title'] }}</h3><div>{{ a['body'] }}</div><small>By {{ a['author'] }}</small></div>
+        {% endfor %}""",
+        uid=session.get("user_id"),
+        comps=comps,
+        anns=anns,
+    )
+
 
 @app.route("/competition/<int:cid>")
 @login_required
@@ -193,10 +204,14 @@ def competition(cid):
         rows = db().execute(
             "SELECT * FROM challenges WHERE competition_id=? AND is_published=1", (cid,)
         ).fetchall()
-    body = f"<h1>{comp['name']}</h1><p>{comp['description']}</p>"
-    for c in rows:
-        body += f"<div class=card><h3>{c['title']}</h3><p>{c['category']} · {c['points']} points</p><p>{c['description']}</p><a href=/challenge/{c['id']}>Open challenge</a></div>"
-    return page(body)
+    return page(
+        """<h1>{{ comp['name'] }}</h1><p>{{ comp['description'] }}</p>
+        {% for c in rows %}
+          <div class=card><h3>{{ c['title'] }}</h3><p>{{ c['category'] }} · {{ c['points'] }} points</p><p>{{ c['description'] }}</p><a href="/challenge/{{ c['id'] }}">Open challenge</a></div>
+        {% endfor %}""",
+        comp=comp,
+        rows=rows,
+    )
 
 
 @app.route("/challenge/<int:challenge_id>")
@@ -210,7 +225,7 @@ def challenge(challenge_id):
         abort(404)
     return page(
         """<h1>{{c.title}}</h1><p>{{c.category}} · {{c.points}} points</p>
-      <div class=card>{{c.description|safe}}</div>
+      <div class=card>{{c.description}}</div>
       <details><summary>Hint</summary><p>{{c.hint}}</p></details>
       {% if c.file_name %}<a href="/challenge-file/{{c.file_name}}">Download challenge file</a>{% endif %}
       <form method=post action="/submit/{{c.id}}"><label>Flag</label><input name=flag><button>Submit flag</button></form>""",
@@ -261,10 +276,17 @@ def submit(challenge_id):
 @app.route("/leaderboard/<int:cid>")
 @login_required
 def leaderboard(cid):
-    rows=db().execute("""SELECT t.name,COALESCE(SUM(s.points_awarded),0) score FROM teams t
-      LEFT JOIN solves s ON s.team_id=t.id GROUP BY t.id ORDER BY score DESC""").fetchall()
-    return page("<h1>Leaderboard</h1><table><tr><th>Team</th><th>Score</th></tr>"+
-                "".join(f"<tr><td>{r['name']}</td><td>{r['score']}</td></tr>" for r in rows)+"</table>")
+    rows = db().execute(
+        """SELECT t.name,COALESCE(SUM(s.points_awarded),0) score FROM teams t
+      LEFT JOIN solves s ON s.team_id=t.id GROUP BY t.id ORDER BY score DESC"""
+    ).fetchall()
+    return page(
+        """<h1>Leaderboard</h1><table><tr><th>Team</th><th>Score</th></tr>
+        {% for r in rows %}<tr><td>{{ r['name'] }}</td><td>{{ r['score'] }}</td></tr>{% endfor %}
+        </table>""",
+        rows=rows,
+    )
+
 
 @app.route("/team/<int:team_id>")
 @login_required
@@ -283,13 +305,11 @@ def team_detail(team_id):
         (team_id,),
     ).fetchall()
     return page(
-        "<h1>Team: "
-        + t["name"]
-        + "</h1><ul>"
-        + "".join(f"<li>{m['username']} — {m['member_role']}</li>" for m in members)
-        + "</ul><a href=/api/team/"
-        + str(team_id)
-        + "/activity>Activity API</a>"
+        """<h1>Team: {{ t['name'] }}</h1><ul>
+        {% for m in members %}<li>{{ m['username'] }} — {{ m['member_role'] }}</li>{% endfor %}
+        </ul><a href="/api/team/{{ t['id'] }}/activity">Activity API</a>""",
+        t=t,
+        members=members,
     )
 
 @app.route("/team/join",methods=["POST"])
@@ -366,11 +386,15 @@ def search():
     )
 
 @app.route("/manage")
-@role_required("admin","author")
+@role_required("admin", "author")
 def manage():
-    rows=db().execute("SELECT * FROM challenges").fetchall()
-    return page("<h1>Challenge Management</h1><a href=/manage/new>New challenge</a><ul>"+
-                "".join(f"<li>{r['title']} · {r['points']} points</li>" for r in rows)+"</ul>")
+    rows = db().execute("SELECT * FROM challenges").fetchall()
+    return page(
+        """<h1>Challenge Management</h1><a href="/manage/new">New challenge</a><ul>
+        {% for r in rows %}<li>{{ r['title'] }} · {{ r['points'] }} points</li>{% endfor %}
+        </ul>""",
+        rows=rows,
+    )
 
 @app.route("/manage/new", methods=["GET", "POST"])
 @role_required("admin", "author")

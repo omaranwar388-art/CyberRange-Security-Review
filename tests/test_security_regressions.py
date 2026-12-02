@@ -140,3 +140,23 @@ def test_vuln_08_duplicate_flag_submission_blocked(client):
     lb = client.get("/leaderboard/1").data.decode("utf-8")
     assert "<td>NullPointers</td><td>100</td>" in lb
     assert "<td>NullPointers</td><td>200</td>" not in lb
+
+def test_vuln_09_xss_and_ssti_blocked(client):
+    login_as(client, "admin", "AdminPass!2026")
+    client.post(
+        "/manage/announcement",
+        data={"title": "<script>alert(1)</script>", "body": "{{7*7}}"},
+        follow_redirects=True,
+    )
+    dash = client.get("/dashboard")
+    assert dash.status_code == 200
+    assert b"<script>alert(1)</script>" not in dash.data
+    assert b"&lt;script&gt;alert(1)&lt;/script&gt;" in dash.data
+    assert b"<div>{{7*7}}</div>" in dash.data
+    assert b"<div>49</div>" not in dash.data
+
+    search_res = client.get("/search", query_string={"q": "<img src=x onerror=alert(1)>{{7*7}}"})
+    assert search_res.status_code == 200
+    assert b"<img src=x onerror=alert(1)>" not in search_res.data
+    assert b"{{7*7}}" in search_res.data
+    assert b">49<" not in search_res.data
