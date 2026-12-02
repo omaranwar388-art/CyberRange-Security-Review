@@ -301,20 +301,40 @@ def manage():
     return page("<h1>Challenge Management</h1><a href=/manage/new>New challenge</a><ul>"+
                 "".join(f"<li>{r['title']} · {r['points']} points</li>" for r in rows)+"</ul>")
 
-@app.route("/manage/new",methods=["GET","POST"])
-@role_required("admin","author")
+@app.route("/manage/new", methods=["GET", "POST"])
+@role_required("admin", "author")
 def new_challenge():
-    if request.method=="POST":
-        f=request.files.get("file"); filename=None
+    if request.method == "POST":
+        ALLOWED_EXT = {".txt", ".pdf", ".png", ".jpg", ".jpeg", ".zip", ".md"}
+        f = request.files.get("file")
+        filename = None
         if f and f.filename:
-            filename=f.filename
-            f.save(os.path.join(app.config["UPLOAD_FOLDER"],filename))
-        db().execute("""INSERT INTO challenges(competition_id,title,category,description,points,flag_hash,hint,file_name,is_published)
+            clean_name = secure_filename(os.path.basename(f.filename))
+            ext = os.path.splitext(clean_name)[1].lower()
+            if not clean_name or ext not in ALLOWED_EXT:
+                flash("Invalid file type. Allowed: txt, pdf, png, jpg, zip, md.")
+                return redirect("/manage/new")
+            upload_dir = os.path.realpath(app.config["UPLOAD_FOLDER"])
+            dest_path = os.path.realpath(os.path.join(upload_dir, clean_name))
+            if not dest_path.startswith(upload_dir + os.sep):
+                abort(400)
+            filename = clean_name
+            f.save(dest_path)
+        db().execute(
+            """INSERT INTO challenges(competition_id,title,category,description,points,flag_hash,hint,file_name,is_published)
           VALUES(1,?,?,?,?,?,?,?,1)""",
-          (request.form.get("title"),request.form.get("category"),request.form.get("description"),
-           request.form.get("points",100,type=int),generate_password_hash(request.form.get("flag","")),
-           request.form.get("hint"),filename))
-        db().commit(); return redirect("/manage")
+            (
+                request.form.get("title"),
+                request.form.get("category"),
+                request.form.get("description"),
+                request.form.get("points", 100, type=int),
+                generate_password_hash(request.form.get("flag", "")),
+                request.form.get("hint"),
+                filename,
+            ),
+        )
+        db().commit()
+        return redirect("/manage")
     return page("""<h1>New challenge</h1><form method=post enctype=multipart/form-data>
       <label>Title</label><input name=title><label>Category</label><input name=category>
       <label>Description</label><textarea name=description></textarea><label>Points</label><input name=points type=number>

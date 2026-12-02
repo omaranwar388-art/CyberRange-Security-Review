@@ -66,3 +66,30 @@ def test_vuln_04_path_traversal_blocked(client):
     assert res.status_code in (400, 403, 404)
     assert b"SECRET_KEY" not in res.data
     assert b"Flask(__name__)" not in res.data
+
+import io
+import os
+
+
+def test_vuln_05_unrestricted_file_upload_blocked(client):
+    with client.session_transaction() as sess:
+        sess["user_id"] = 1
+        sess["username"] = "admin"
+        sess["role"] = "admin"
+    data = {
+        "title": "Malicious Test",
+        "category": "web",
+        "description": "test",
+        "points": "100",
+        "flag": "FLAG{test}",
+        "file": (io.BytesIO(b"print('pwned')"), "shell.py"),
+    }
+    res = client.post(
+        "/manage/new",
+        data=data,
+        content_type="multipart/form-data",
+        follow_redirects=True,
+    )
+    assert res.status_code == 200
+    assert b"Invalid file type" in res.data
+    assert not os.path.exists(os.path.join(app.config["UPLOAD_FOLDER"], "shell.py"))
