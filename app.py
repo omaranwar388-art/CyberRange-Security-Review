@@ -232,17 +232,28 @@ def join_team():
     db().execute("INSERT OR IGNORE INTO members(team_id,user_id) VALUES(?,?)",(team_id,session["user_id"]))
     db().commit(); return redirect(f"/team/{team_id}")
 
-@app.route("/profile",methods=["GET","POST"])
+@app.route("/profile", methods=["GET", "POST"])
 @login_required
 def profile():
-    if request.method=="POST":
-        role=request.form.get("role"); email=request.form.get("email","")
-        if role: db().execute("UPDATE users SET role=? WHERE id=?",(role,session["user_id"]))
-        db().execute("UPDATE users SET email=? WHERE id=?",(email,session["user_id"]))
-        db().commit(); flash("Profile updated."); return redirect("/profile")
-    u=db().execute("SELECT * FROM users WHERE id=?",(session["user_id"],)).fetchone()
-    return page("""<h1>Profile</h1><form method=post><label>Email</label><input name=email value="{{u.email}}">
-      <label>Role preference</label><input name=role value="{{u.role}}"><button>Save</button></form>""",u=u)
+    if request.method == "POST":
+        email = request.form.get("email", "").strip()
+        if not email or "@" not in email or "." not in email.split("@")[-1] or len(email) > 254:
+            flash("Invalid email address.")
+            return redirect("/profile")
+        try:
+            db().execute("UPDATE users SET email=? WHERE id=?", (email, session["user_id"]))
+            db().commit()
+            flash("Profile updated.")
+        except sqlite3.IntegrityError:
+            flash("Email is already in use.")
+        return redirect("/profile")
+    u = db().execute("SELECT * FROM users WHERE id=?", (session["user_id"],)).fetchone()
+    return page("""<h1>Profile</h1>
+      <p>Username: <strong>{{u.username}}</strong> · Role: <strong>{{u.role}}</strong></p>
+      <form method=post>
+        <label>Email</label><input name=email value="{{u.email}}">
+        <button>Save</button>
+      </form>""", u=u)
 
 @app.route("/challenge-file/<path:filename>")
 @login_required
