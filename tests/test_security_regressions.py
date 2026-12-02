@@ -121,3 +121,22 @@ def test_vuln_07_idor_and_flag_leak_blocked(client):
     assert own_act.status_code == 200
     for item in own_act.get_json():
         assert "submitted_flag" not in item
+def test_vuln_08_duplicate_flag_submission_blocked(client):
+    login_as(client, "maya", "MayaPass!2026")
+    res1 = client.post(
+        "/submit/1",
+        data={"flag": "flag{cookie_crumbs}"},
+        follow_redirects=True,
+    )
+    assert res1.status_code == 200
+    assert b"Correct flag! Points added." in res1.data
+    res2 = client.post(
+        "/submit/1",
+        data={"flag": "flag{cookie_crumbs}"},
+        follow_redirects=True,
+    )
+    assert res2.status_code == 200
+    assert b"already solved" in res2.data
+    lb = client.get("/leaderboard/1").data.decode("utf-8")
+    assert "<td>NullPointers</td><td>100</td>" in lb
+    assert "<td>NullPointers</td><td>200</td>" not in lb

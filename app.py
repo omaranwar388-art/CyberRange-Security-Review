@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS submissions(id INTEGER PRIMARY KEY, user_id INTEGER, 
  challenge_id INTEGER, submitted_flag TEXT, is_correct INTEGER, submitted_at TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS solves(id INTEGER PRIMARY KEY, team_id INTEGER, challenge_id INTEGER,
  points_awarded INTEGER, solved_at TEXT DEFAULT CURRENT_TIMESTAMP);
+ CREATE UNIQUE INDEX IF NOT EXISTS idx_solves_team_challenge ON solves(team_id, challenge_id);
 CREATE TABLE IF NOT EXISTS announcements(id INTEGER PRIMARY KEY, author_id INTEGER, title TEXT, body TEXT);
 """
 
@@ -219,19 +220,41 @@ def challenge(challenge_id):
 @app.route("/submit/<int:challenge_id>", methods=["POST"])
 @login_required
 def submit(challenge_id):
-    conn=db(); c=conn.execute("SELECT * FROM challenges WHERE id=?",(challenge_id,)).fetchone()
-    if not c: abort(404)
-    team=conn.execute("SELECT t.* FROM teams t JOIN members m ON m.team_id=t.id WHERE m.user_id=? LIMIT 1",(session["user_id"],)).fetchone()
-    if not team: flash("Join a team first."); return redirect(f"/challenge/{challenge_id}")
-    flag=request.form.get("flag","").strip()
-    correct=check_password_hash(c["flag_hash"],flag)
-    conn.execute("INSERT INTO submissions(user_id,team_id,challenge_id,submitted_flag,is_correct) VALUES(?,?,?,?,?)",
-                 (session["user_id"],team["id"],challenge_id,flag[:250],int(correct)))
+    conn = db()
+    c = conn.execute("SELECT * FROM challenges WHERE id=?", (challenge_id,)).fetchone()
+    if not c or not c["is_published"]:
+        abort(404)
+    team = conn.execute(
+        "SELECT t.* FROM teams t JOIN members m ON m.team_id=t.id WHERE m.user_id=? LIMIT 1",
+        (session["user_id"],),
+    ).fetchone()
+    if not team:
+        flash("Join a team first.")
+        return redirect(f"/challenge/{challenge_id}")
+    already = conn.execute(
+        "SELECT 1 FROM solves WHERE team_id=? AND challenge_id=?",
+        (team["id"], challenge_id),
+    ).fetchone()
+    if already:
+        flash("Challenge already solved by your team.")
+        return redirect(f"/challenge/{challenge_id}")
+    flag = request.form.get("flag", "").strip()
+    correct = check_password_hash(c["flag_hash"], flag)
+    conn.execute(
+        "INSERT INTO submissions(user_id,team_id,challenge_id,submitted_flag,is_correct) VALUES(?,?,?,?,?)",
+        (session["user_id"], team["id"], challenge_id, "[REDACTED]" if correct else flag[:250], int(correct)),
+    )
     if correct:
-        conn.execute("INSERT INTO solves(team_id,challenge_id,points_awarded) VALUES(?,?,?)",
-                     (team["id"],challenge_id,c["points"]))
-        flash("Correct flag! Points added.")
-    else: flash("Incorrect flag.")
+        cur = conn.execute(
+            "INSERT OR IGNORE INTO solves(team_id,challenge_id,points_awarded) VALUES(?,?,?)",
+            (team["id"], challenge_id, c["points"]),
+        )
+        if cur.rowcount == 0:
+            flash("Challenge already solved by your team.")
+        else:
+            flash("Correct flag! Points added.")
+    else:
+        flash("Incorrect flag.")
     conn.commit()
     return redirect(f"/challenge/{challenge_id}")
 
