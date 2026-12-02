@@ -49,3 +49,13 @@ def test_vuln_02_login_sqli_blocked(client):
     assert b"Invalid credentials." in res.data
     assert b"SELECT" not in res.data
     assert client.get("/manage").status_code in (302, 401, 403)
+
+
+def test_vuln_03_no_hardcoded_secret_key():
+    with open("app.py", "r", encoding="utf-8") as f:
+        source = f.read()
+    assert "cyberrange-dev-secret-change-me" not in source
+    assert app.config["SECRET_KEY"] != "cyberrange-dev-secret-change-me"
+    assert len(app.config["SECRET_KEY"]) >= 24
+    assert app.config.get("SESSION_COOKIE_HTTPONLY") is True
+    assert app.config.get("SESSION_COOKIE_SAMESITE") == "Lax"
