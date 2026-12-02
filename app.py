@@ -288,11 +288,26 @@ def challenge_file(filename):
 @app.route("/search")
 @login_required
 def search():
-    q=request.args.get("q","")
-    sql=f"SELECT id,title,category,points FROM challenges WHERE title LIKE '%{q}%' OR category LIKE '%{q}%'"
-    rows=db().execute(sql).fetchall()
-    return page("<h1>Search</h1><form><input name=q value='"+q+"'><button>Search</button></form><ul>"+
-                "".join(f"<li><a href=/challenge/{r['id']}>{r['title']}</a></li>" for r in rows)+"</ul>")
+    q = request.args.get("q", "").strip()
+    pattern = f"%{q}%"
+    rows = db().execute(
+        "SELECT id, title, category, points FROM challenges WHERE is_published = 1 AND (title LIKE ? OR category LIKE ?)",
+        (pattern, pattern),
+    ).fetchall()
+    return page(
+        """<h1>Search</h1>
+        <form method="get">
+          <input name="q" value="{{ q }}">
+          <button>Search</button>
+        </form>
+        <ul>
+          {% for r in rows %}
+            <li><a href="/challenge/{{ r['id'] }}">{{ r['title'] }}</a></li>
+          {% endfor %}
+        </ul>""",
+        q=q,
+        rows=rows,
+    )
 
 @app.route("/manage")
 @role_required("admin","author")
