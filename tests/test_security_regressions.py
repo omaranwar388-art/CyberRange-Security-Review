@@ -93,3 +93,12 @@ def test_vuln_05_unrestricted_file_upload_blocked(client):
     assert res.status_code == 200
     assert b"Invalid file type" in res.data
     assert not os.path.exists(os.path.join(app.config["UPLOAD_FOLDER"], "shell.py"))
+
+def test_vuln_06_search_sqli_blocked(client):
+    login_as(client, "maya", "MayaPass!2026")
+    payload = "' UNION SELECT 1, password_hash, 'x', 1 FROM users --"
+    res = client.get("/search", query_string={"q": payload})
+    assert res.status_code == 200
+    assert b"scrypt:" not in res.data
+    assert b"pbkdf2:" not in res.data
+    assert b"Team Spirit" not in res.data
