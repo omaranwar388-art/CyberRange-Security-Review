@@ -59,3 +59,10 @@ def test_vuln_03_no_hardcoded_secret_key():
     assert len(app.config["SECRET_KEY"]) >= 24
     assert app.config.get("SESSION_COOKIE_HTTPONLY") is True
     assert app.config.get("SESSION_COOKIE_SAMESITE") == "Lax"
+
+def test_vuln_04_path_traversal_blocked(client):
+    client.post("/login", data={"identity": "maya", "password": "MayaPass!2026"})
+    res = client.get("/challenge-file/../../app.py")
+    assert res.status_code in (400, 403, 404)
+    assert b"SECRET_KEY" not in res.data
+    assert b"Flask(__name__)" not in res.data

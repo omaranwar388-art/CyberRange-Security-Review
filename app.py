@@ -268,12 +268,22 @@ def profile():
         <button>Save</button>
       </form>""", u=u)
 
+from werkzeug.utils import secure_filename
+from flask import send_from_directory
+
 @app.route("/challenge-file/<path:filename>")
 @login_required
 def challenge_file(filename):
-    path=os.path.join(app.config["UPLOAD_FOLDER"],filename)
-    if not os.path.exists(path): abort(404)
-    return send_file(path,as_attachment=True)
+    safe_name = secure_filename(os.path.basename(filename))
+    if not safe_name or safe_name != filename:
+        abort(400)
+    challenges_dir = os.path.join(app.root_path, "challenges")
+    target_path = os.path.realpath(os.path.join(challenges_dir, safe_name))
+    if not target_path.startswith(os.path.realpath(challenges_dir) + os.sep):
+        abort(403)
+    if not os.path.isfile(target_path):
+        abort(404)
+    return send_from_directory(challenges_dir, safe_name)
 
 @app.route("/search")
 @login_required
