@@ -160,3 +160,45 @@ def test_vuln_09_xss_and_ssti_blocked(client):
     assert b"<img src=x onerror=alert(1)>" not in search_res.data
     assert b"{{7*7}}" in search_res.data
     assert b">49<" not in search_res.data
+
+import re
+
+
+def test_vuln_10_csrf_protection_enforced(client):
+    app.config["ENFORCE_CSRF_IN_TESTS"] = True
+    try:
+        login_page = client.get("/login").data.decode("utf-8")
+        match = re.search(r'name="csrf_token"\s+value="([0-9a-f]+)"', login_page)
+        assert match is not None
+        token = match.group(1)
+
+        login_res = client.post(
+            "/login",
+            data={"identity": "maya", "password": "MayaPass!2026", "csrf_token": token},
+            follow_redirects=True,
+        )
+        assert login_res.status_code == 200
+
+        no_csrf = client.post(
+            "/profile",
+            data={"email": "attacker@evil.local"},
+        )
+        assert no_csrf.status_code == 403
+
+        bad_csrf = client.post(
+            "/team/join",
+            data={"team_id": "2", "invite_code": "PACKET-2026", "csrf_token": "forged-token"},
+        )
+        assert bad_csrf.status_code == 403
+
+        prof_page = client.get("/profile").data.decode("utf-8")
+        prof_token = re.search(r'name="csrf_token"\s+value="([0-9a-f]+)"', prof_page).group(1)
+        valid_res = client.post(
+            "/profile",
+            data={"email": "maya@cyberrange.local", "csrf_token": prof_token},
+            follow_redirects=True,
+        )
+        assert valid_res.status_code == 200
+        assert b"Profile updated." in valid_res.data
+    finally:
+        app.config["ENFORCE_CSRF_IN_TESTS"] = False

@@ -30,9 +30,41 @@ table{width:100%;border-collapse:collapse}td,th{padding:10px;border-bottom:1px s
 {{ body|safe }}
 </body></html>
 """
+import re
+
+
+def get_csrf_token():
+    if "_csrf_token" not in session:
+        session["_csrf_token"] = secrets.token_hex(32)
+    return session["_csrf_token"]
+
+
+app.jinja_env.globals["csrf_token"] = get_csrf_token
+
 
 def page(body, **kwargs):
-    return render_template_string(LAYOUT, body=render_template_string(body, **kwargs))
+    token = get_csrf_token()
+    rendered_body = render_template_string(body, **kwargs)
+    html = render_template_string(LAYOUT, body=rendered_body)
+    html = re.sub(
+        r"(<form\b[^>]*method\s*=\s*[\"']?post[\"']?[^>]*>)",
+        rf'\1<input type="hidden" name="csrf_token" value="{token}">',
+        html,
+        flags=re.IGNORECASE,
+    )
+    return html
+
+
+@app.before_request
+def verify_csrf():
+    if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+        if app.config.get("TESTING") and not app.config.get("ENFORCE_CSRF_IN_TESTS"):
+            return
+        expected = session.get("_csrf_token")
+        provided = request.form.get("csrf_token") or request.headers.get("X-CSRF-Token", "")
+        if not expected or not secrets.compare_digest(str(expected), str(provided)):
+            abort(403)
+            
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, username TEXT UNIQUE, email TEXT UNIQUE,
